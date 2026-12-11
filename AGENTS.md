@@ -36,6 +36,7 @@
 - 源码历史由 Git/GitHub 管理，不创建 source-backup、pre-refactor、release 或 stage-final 源码副本。
 - 不备份 build/、dist/、EXE、portable ZIP 本地副本、frontend/dist、.venv、node_modules、pytest/UI 测试数据库、portable 验收 Data Root、TEMP 截图、可重新生成的导出物，不建立日志长期归档。
 - 正式备份对象仅为不可替代的正式业务数据库 seedlab.db。seedlab.json、installation.json 和日志属于运行配置/诊断信息，正常使用即可，不建立额外历史备份体系。
-- build/ 与 dist/ 保持现有命名，是被 Git 忽略、可重新生成的构建产物目录，不属于备份或正式数据。正式 ZIP 上传 GitHub Release 确认成功后，本地副本无需长期保留；确认前保留用于验收和上传。
+- `build/` 与 `dist/` 保持现有命名，通常存放 Git 忽略的可重建产物。待发布 ZIP 保留至正式上传和校验完成。其余可重建副本按实际引用与授权处置。
+- `dist/` 内的固定历史科研来源、正式历史交付和指定冻结验证资产属于例外保护范围。完整保留 `dist/delivery-v051/` 及其中工作簿，并保护独立历史导入器、升级验证依赖的冻结程序、指定的正式交付物及解包树。清理前按实际内容和引用核对这些路径。
 - 若认为必须增加新的备份类别，必须 STOP，说明该数据为何不可重新生成，未经用户确认不得新增备份目录、快照体系或源码副本。
 - 正式历史导入和核账已完成；项目卫生作为单独授权的整改任务执行。只有经内容、配置和引用核对的开发/验收产物可清理，生产Data Root和正式分发产物不得误删。
