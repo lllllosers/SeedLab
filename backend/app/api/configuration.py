@@ -7,7 +7,6 @@ from app.core.auth import current_user
 from app.db.session import get_db
 from app.models import Experiment, ExperimentMaterial, SeedLot, Taxon, User
 from app.services import germination_config as design
-from app.services.common import require_entity
 from app.services.ordering import material_key
 from app.core.experiment_types import ExperimentTypeRegistry
 from app.api.experiment_dependencies import get_experiment_registry
@@ -100,13 +99,9 @@ def replace_days(item_id: str, data: DagInput, db: Session = Depends(get_db), us
 
 @router.post("/{item_id}/dag", status_code=201)
 def add_day(item_id: str, day_after_germination: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    current = [item.day_after_germination for item in design.days_for(db, require_entity(db, Experiment, item_id).id)]
-    return design.replace_days(db, item_id, current + [day_after_germination], user.id)
+    return design.add_day(db, item_id, day_after_germination, user.id)
 
 
 @router.delete("/{item_id}/dag/{day_after_germination}", status_code=204)
 def remove_day(item_id: str, day_after_germination: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    current = [item.day_after_germination for item in design.days_for(db, require_entity(db, Experiment, item_id).id)]
-    if day_after_germination not in current:
-        raise HTTPException(404, "DAG 时间点不存在")
-    design.replace_days(db, item_id, [day for day in current if day != day_after_germination], user.id)
+    design.remove_day(db, item_id, day_after_germination, user.id)

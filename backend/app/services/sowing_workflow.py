@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Experiment, ExperimentMaterial, GerminationDish, GerminationObservation
-from app.services.application_support import commit_or_conflict, flush_or_conflict, record, require_entity
+from app.services.application_support import fact_write, flush_or_conflict, record, require_entity
 from app.services.germination_config import days_for, effective, materials_for, protocol_for, validate_all
 from app.services.germination_execution import dishes_for, execution_summary, iso_utc, utc_naive
 from app.services.ordering import field_number
@@ -15,7 +15,7 @@ from app.services import experiment_lifecycle as lifecycle
 
 
 def confirm_numbers(db: Session, experiment_id: str, user_id: str) -> dict:
-    try:
+    with fact_write(db):
         experiment = require_entity(db, Experiment, experiment_id)
         if experiment.status != "ready" or experiment.numbering_locked_at:
             raise ConflictError("请先将实验标记为已就绪，且不要重复确认置床编号")
@@ -45,15 +45,11 @@ def confirm_numbers(db: Session, experiment_id: str, user_id: str) -> dict:
         record(db, user_id, "update", "Experiment", experiment.id, {"numbering_locked_at": None},
                {"numbering_locked_at": iso_utc(experiment.numbering_locked_at),
                 "material_count": len(materials)})
-        commit_or_conflict(db)
-    except Exception:
-        db.rollback()
-        raise
     return execution_summary(db, experiment_id)
 
 
 def unlock_numbers(db: Session, experiment_id: str, user_id: str) -> dict:
-    try:
+    with fact_write(db):
         experiment = require_entity(db, Experiment, experiment_id)
         if experiment.status != "ready" or not experiment.numbering_locked_at:
             raise ConflictError("只有尚未开始置床的已就绪实验可以重新调整")
@@ -71,10 +67,6 @@ def unlock_numbers(db: Session, experiment_id: str, user_id: str) -> dict:
         lifecycle.reopen_after_cleanup(experiment)
         record(db, user_id, "update", "Experiment", experiment.id,
                {"numbering_confirmed": True}, {"numbering_confirmed": False, "status": "draft"})
-        commit_or_conflict(db)
-    except Exception:
-        db.rollback()
-        raise
     return execution_summary(db, experiment_id)
 
 
@@ -88,7 +80,7 @@ def _dish(db: Session, experiment_id: str, dish_id: str) -> GerminationDish:
 
 def sow_dishes(db: Session, experiment_id: str, dish_ids: list[str], sown_at: datetime,
                user_id: str) -> dict:
-    try:
+    with fact_write(db):
         experiment = require_entity(db, Experiment, experiment_id)
         if experiment.status not in {"ready", "active"} or not experiment.numbering_locked_at:
             raise ConflictError("请先确认置床编号，再登记实际置床时间")
@@ -105,16 +97,12 @@ def sow_dishes(db: Session, experiment_id: str, dish_ids: list[str], sown_at: da
             record(db, user_id, "update", "GerminationDish", dish.id,
                    {"sown_at": None}, {"sown_at": iso_utc(actual)})
         lifecycle.activate_from_fact(db, experiment, actual, user_id)
-        commit_or_conflict(db)
-    except Exception:
-        db.rollback()
-        raise
     return execution_summary(db, experiment_id)
 
 
 def correct_sowing(db: Session, experiment_id: str, dish_id: str, sown_at: datetime,
                    user_id: str) -> dict:
-    try:
+    with fact_write(db):
         experiment = require_entity(db, Experiment, experiment_id)
         if experiment.status not in {"active", "completed"}:
             raise ConflictError("已终止的实验只供查阅，不能修改置床记录")
@@ -136,16 +124,12 @@ def correct_sowing(db: Session, experiment_id: str, dish_id: str, sown_at: datet
         if old_start != iso_utc(experiment.started_at):
             record(db, user_id, "update", "Experiment", experiment.id,
                    {"started_at": old_start}, {"started_at": iso_utc(experiment.started_at)})
-        commit_or_conflict(db)
-    except Exception:
-        db.rollback()
-        raise
     return execution_summary(db, experiment_id)
 
 
 def cancel_dish(db: Session, experiment_id: str, dish_id: str, reason: str,
                 user_id: str) -> dict:
-    try:
+    with fact_write(db):
         experiment = require_entity(db, Experiment, experiment_id)
         if experiment.status not in {"ready", "active"}:
             raise ConflictError("当前实验不能取消计划培养皿")
@@ -158,8 +142,4 @@ def cancel_dish(db: Session, experiment_id: str, dish_id: str, reason: str,
         dish.cancel_reason = reason.strip()
         record(db, user_id, "update", "GerminationDish", dish.id,
                {"status": "planned"}, {"status": "cancelled", "reason": dish.cancel_reason})
-        commit_or_conflict(db)
-    except Exception:
-        db.rollback()
-        raise
     return execution_summary(db, experiment_id)

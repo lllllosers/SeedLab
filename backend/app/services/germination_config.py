@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.contracts.experiments import ConfiguredExperimentInput, MaterialInput, MaterialPatch, ProtocolInput
 from app.models import Experiment, ExperimentMaterial, ExperimentProtocol, GerminationDish, MeasurementTimepoint, SeedLot, Taxon, User
-from app.services.application_support import commit_or_conflict, flush_or_conflict, record, require_entity
+from app.services.application_support import commit_or_conflict, fact_write, flush_or_conflict, record, require_entity
 from app.services.experiment_identity import next_experiment_code, experiment_batch_month
 from app.contracts.experiments import ExperimentOut
 from app.services.ordering import material_key
@@ -183,88 +183,87 @@ def create_configured(db: Session, data: ConfiguredExperimentInput, user_id: str
 
 
 def put_protocol(db: Session, experiment_id: str, data: ProtocolInput, user_id: str) -> dict:
-    editable(require_entity(db, Experiment, experiment_id))
-    material_items = materials_for(db, experiment_id)
-    validate_all(data, material_items)
-    item = protocol_for(db, experiment_id)
-    before = {key: getattr(item, key) for key in ProtocolInput.model_fields} if item else None
-    if item is None:
-        item = ExperimentProtocol(experiment_id=experiment_id)
-        db.add(item)
-    for key, value in data.model_dump().items():
-        setattr(item, key, value)
-    flush_or_conflict(db)
-    after = data.model_dump()
-    record(db, user_id, "update" if before else "create", "ExperimentProtocol", item.id, before, after)
-    commit_or_conflict(db)
-    return after
+    with fact_write(db):
+        editable(require_entity(db, Experiment, experiment_id))
+        material_items = materials_for(db, experiment_id)
+        validate_all(data, material_items)
+        item = protocol_for(db, experiment_id)
+        before = {key: getattr(item, key) for key in ProtocolInput.model_fields} if item else None
+        if item is None:
+            item = ExperimentProtocol(experiment_id=experiment_id)
+            db.add(item)
+        for key, value in data.model_dump().items():
+            setattr(item, key, value)
+        flush_or_conflict(db)
+        after = data.model_dump()
+        record(db, user_id, "update" if before else "create", "ExperimentProtocol", item.id, before, after)
+        return after
 
 
 def add_material(db: Session, experiment_id: str, data: MaterialInput, user_id: str) -> dict:
-    editable(require_entity(db, Experiment, experiment_id))
-    validate_lot(db, data.seed_lot_id)
-    current = materials_for(db, experiment_id)
-    if any(item.seed_lot_id == data.seed_lot_id for item in current):
-        raise ConflictError("该种子批次已加入本实验")
-    protocol = protocol_for(db, experiment_id)
-    if protocol:
-        validate_all(protocol, [data])
-    item = ExperimentMaterial(experiment_id=experiment_id, display_order=len(current), **data.model_dump())
-    db.add(item)
-    flush_or_conflict(db)
-    result = material_dict(db, item, protocol)
-    record(db, user_id, "create", "ExperimentMaterial", item.id, None, result)
-    commit_or_conflict(db)
-    return result
+    with fact_write(db):
+        editable(require_entity(db, Experiment, experiment_id))
+        validate_lot(db, data.seed_lot_id)
+        current = materials_for(db, experiment_id)
+        if any(item.seed_lot_id == data.seed_lot_id for item in current):
+            raise ConflictError("该种子批次已加入本实验")
+        protocol = protocol_for(db, experiment_id)
+        if protocol:
+            validate_all(protocol, [data])
+        item = ExperimentMaterial(experiment_id=experiment_id, display_order=len(current), **data.model_dump())
+        db.add(item)
+        flush_or_conflict(db)
+        result = material_dict(db, item, protocol)
+        record(db, user_id, "create", "ExperimentMaterial", item.id, None, result)
+        return result
 
 
 def update_material(db: Session, experiment_id: str, material_id: str, data: MaterialPatch, user_id: str) -> dict:
-    editable(require_entity(db, Experiment, experiment_id))
-    item = require_entity(db, ExperimentMaterial, material_id)
-    if item.experiment_id != experiment_id:
-        raise NotFoundError("实验材料不存在")
-    protocol = protocol_for(db, experiment_id)
-    before = material_dict(db, item, protocol)
-    for key, value in data.model_dump(exclude_unset=True).items():
-        setattr(item, key, value)
-    if protocol:
-        validate_all(protocol, [item])
-    flush_or_conflict(db)
-    after = material_dict(db, item, protocol)
-    record(db, user_id, "update", "ExperimentMaterial", item.id, before, after)
-    commit_or_conflict(db)
-    return after
+    with fact_write(db):
+        editable(require_entity(db, Experiment, experiment_id))
+        item = require_entity(db, ExperimentMaterial, material_id)
+        if item.experiment_id != experiment_id:
+            raise NotFoundError("实验材料不存在")
+        protocol = protocol_for(db, experiment_id)
+        before = material_dict(db, item, protocol)
+        for key, value in data.model_dump(exclude_unset=True).items():
+            setattr(item, key, value)
+        if protocol:
+            validate_all(protocol, [item])
+        flush_or_conflict(db)
+        after = material_dict(db, item, protocol)
+        record(db, user_id, "update", "ExperimentMaterial", item.id, before, after)
+        return after
 
 
 def remove_material(db: Session, experiment_id: str, material_id: str, user_id: str) -> None:
-    experiment = require_entity(db, Experiment, experiment_id)
-    editable(experiment)
-    item = require_entity(db, ExperimentMaterial, material_id)
-    if item.experiment_id != experiment_id:
-        raise NotFoundError("实验材料不存在")
-    if experiment.status == "ready" and len(materials_for(db, experiment_id)) == 1:
-        raise ValidationError("已就绪实验必须保留至少一个材料；可先改回草稿")
-    if db.scalar(select(GerminationDish.id).where(GerminationDish.material_id == item.id).limit(1)):
-        raise ConflictError("该材料已有执行数据，不能移除")
-    before = material_dict(db, item, protocol_for(db, experiment_id))
-    db.delete(item)
-    for order, other in enumerate(material for material in materials_for(db, experiment_id) if material.id != item.id):
-        other.display_order = order
-    record(db, user_id, "delete", "ExperimentMaterial", item.id, before, None)
-    commit_or_conflict(db)
+    with fact_write(db):
+        experiment = require_entity(db, Experiment, experiment_id)
+        editable(experiment)
+        item = require_entity(db, ExperimentMaterial, material_id)
+        if item.experiment_id != experiment_id:
+            raise NotFoundError("实验材料不存在")
+        if experiment.status == "ready" and len(materials_for(db, experiment_id)) == 1:
+            raise ValidationError("已就绪实验必须保留至少一个材料；可先改回草稿")
+        if db.scalar(select(GerminationDish.id).where(GerminationDish.material_id == item.id).limit(1)):
+            raise ConflictError("该材料已有执行数据，不能移除")
+        before = material_dict(db, item, protocol_for(db, experiment_id))
+        db.delete(item)
+        for order, other in enumerate(material for material in materials_for(db, experiment_id) if material.id != item.id):
+            other.display_order = order
+        record(db, user_id, "delete", "ExperimentMaterial", item.id, before, None)
 
 
 def reorder_materials(db: Session, experiment_id: str, material_ids: list[str], user_id: str) -> list[dict]:
     raise ConflictError("实验材料已按中文名自动排序，不能手动调整顺序")
 
 
-def replace_days(db: Session, experiment_id: str, days: list[int], user_id: str) -> list[int]:
-    experiment = require_entity(db, Experiment, experiment_id)
+def _save_days(db: Session, experiment: Experiment, old: list[MeasurementTimepoint],
+               days: list[int], user_id: str) -> list[int]:
     editable(experiment)
     normalized = normalize_days(days)
     if experiment.status == "ready" and not normalized:
         raise ValidationError("已就绪实验必须保留至少一个 DAG 时间点；可先改回草稿")
-    old = days_for(db, experiment_id)
     before = [item.day_after_germination for item in old]
     if before == normalized:
         return normalized
@@ -274,9 +273,31 @@ def replace_days(db: Session, experiment_id: str, days: list[int], user_id: str)
             db.delete(item)
     for day in normalized:
         if day not in existing:
-            db.add(MeasurementTimepoint(experiment_id=experiment_id, day_after_germination=day))
+            db.add(MeasurementTimepoint(experiment_id=experiment.id, day_after_germination=day))
     flush_or_conflict(db)
-    record(db, user_id, "update", "MeasurementTimepoint", experiment_id,
+    record(db, user_id, "update", "MeasurementTimepoint", experiment.id,
            {"dag_days": before}, {"dag_days": normalized})
-    commit_or_conflict(db)
     return normalized
+
+
+def replace_days(db: Session, experiment_id: str, days: list[int], user_id: str) -> list[int]:
+    with fact_write(db):
+        experiment = require_entity(db, Experiment, experiment_id)
+        return _save_days(db, experiment, days_for(db, experiment_id), days, user_id)
+
+
+def add_day(db: Session, experiment_id: str, day: int, user_id: str) -> list[int]:
+    with fact_write(db):
+        experiment = require_entity(db, Experiment, experiment_id)
+        old = days_for(db, experiment_id)
+        return _save_days(db, experiment, old, [point.day_after_germination for point in old] + [day], user_id)
+
+
+def remove_day(db: Session, experiment_id: str, day: int, user_id: str) -> None:
+    with fact_write(db):
+        experiment = require_entity(db, Experiment, experiment_id)
+        old = days_for(db, experiment_id)
+        current = [point.day_after_germination for point in old]
+        if day not in current:
+            raise NotFoundError("DAG 时间点不存在")
+        _save_days(db, experiment, old, [value for value in current if value != day], user_id)

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.contracts.measurement import MeasurementInput, MeasurementPatch
 from app.models import (Experiment, ExperimentMaterial, GerminationDish, MeasurementTimepoint,
                         SeedlingMeasurement, SeedlingSample)
-from app.services.application_support import commit_or_conflict, flush_or_conflict, record, require_entity
+from app.services.application_support import fact_write, flush_or_conflict, record, require_entity
 from app.services.local_time import iso_utc, local_date, utc_naive
 from app.services.measurement_schedule import scheduled_date
 
@@ -114,21 +114,21 @@ def _validate(values: dict, sample: SeedlingSample, point: MeasurementTimepoint)
 
 
 def create(db: Session, experiment_id: str, data: MeasurementInput, user_id: str) -> dict:
-    experiment = require_entity(db, Experiment, experiment_id)
-    if experiment.status != "active":
-        raise ConflictError("只有进行中的实验可以新增幼苗测定")
-    sample, point = _ownership(db, experiment_id, data.sample_id, data.timepoint_id)
-    if db.scalar(select(SeedlingMeasurement.id).where(SeedlingMeasurement.sample_id == sample.id,
-                                                     SeedlingMeasurement.timepoint_id == point.id)):
-        raise ConflictError("这株幼苗在该发芽后测定时间已有记录，请打开历史记录修改")
-    values = _validate(data.model_dump(exclude={"sample_id", "timepoint_id"}), sample, point)
-    item = SeedlingMeasurement(sample_id=sample.id, timepoint_id=point.id, **values)
-    db.add(item)
-    flush_or_conflict(db)
-    after = _measurement_state(item)
-    record(db, user_id, "create", "SeedlingMeasurement", item.id, None, after)
-    commit_or_conflict(db)
-    return after
+    with fact_write(db):
+        experiment = require_entity(db, Experiment, experiment_id)
+        if experiment.status != "active":
+            raise ConflictError("只有进行中的实验可以新增幼苗测定")
+        sample, point = _ownership(db, experiment_id, data.sample_id, data.timepoint_id)
+        if db.scalar(select(SeedlingMeasurement.id).where(SeedlingMeasurement.sample_id == sample.id,
+                                                         SeedlingMeasurement.timepoint_id == point.id)):
+            raise ConflictError("这株幼苗在该发芽后测定时间已有记录，请打开历史记录修改")
+        values = _validate(data.model_dump(exclude={"sample_id", "timepoint_id"}), sample, point)
+        item = SeedlingMeasurement(sample_id=sample.id, timepoint_id=point.id, **values)
+        db.add(item)
+        flush_or_conflict(db)
+        after = _measurement_state(item)
+        record(db, user_id, "create", "SeedlingMeasurement", item.id, None, after)
+        return after
 
 
 def _existing(db: Session, experiment_id: str, measurement_id: str):
@@ -139,48 +139,48 @@ def _existing(db: Session, experiment_id: str, measurement_id: str):
 
 
 def update(db: Session, experiment_id: str, measurement_id: str, data: MeasurementPatch, user_id: str) -> dict:
-    experiment, item, sample, point = _existing(db, experiment_id, measurement_id)
-    if experiment.status not in {"active", "completed"}:
-        raise ConflictError("当前实验状态不允许修改幼苗测定")
-    before = _measurement_state(item)
-    values = {key: getattr(item, key) for key in ("root_length_mm", "shoot_length_mm", "root_unavailable",
-              "shoot_unavailable", "measured_at", "notes")}
-    values.update(data.model_dump(exclude_unset=True))
-    values = _validate(values, sample, point)
-    for key, value in values.items():
-        setattr(item, key, value)
-    after = _measurement_state(item)
-    if before != after:
-        record(db, user_id, "update", "SeedlingMeasurement", item.id, before, after)
-        commit_or_conflict(db)
-    return after
+    with fact_write(db):
+        experiment, item, sample, point = _existing(db, experiment_id, measurement_id)
+        if experiment.status not in {"active", "completed"}:
+            raise ConflictError("当前实验状态不允许修改幼苗测定")
+        before = _measurement_state(item)
+        values = {key: getattr(item, key) for key in ("root_length_mm", "shoot_length_mm", "root_unavailable",
+                  "shoot_unavailable", "measured_at", "notes")}
+        values.update(data.model_dump(exclude_unset=True))
+        values = _validate(values, sample, point)
+        for key, value in values.items():
+            setattr(item, key, value)
+        after = _measurement_state(item)
+        if before != after:
+            record(db, user_id, "update", "SeedlingMeasurement", item.id, before, after)
+        return after
 
 
 def delete(db: Session, experiment_id: str, measurement_id: str, user_id: str) -> None:
-    experiment, item, _, _ = _existing(db, experiment_id, measurement_id)
-    if experiment.status != "active":
-        raise ConflictError("只有进行中的实验可以清除本阶段测定；已完成实验仍可修改原记录")
-    before = _measurement_state(item)
-    db.delete(item)
-    flush_or_conflict(db)
-    record(db, user_id, "delete", "SeedlingMeasurement", measurement_id, before, None)
-    commit_or_conflict(db)
+    with fact_write(db):
+        experiment, item, _, _ = _existing(db, experiment_id, measurement_id)
+        if experiment.status != "active":
+            raise ConflictError("只有进行中的实验可以清除本阶段测定；已完成实验仍可修改原记录")
+        before = _measurement_state(item)
+        db.delete(item)
+        flush_or_conflict(db)
+        record(db, user_id, "delete", "SeedlingMeasurement", measurement_id, before, None)
 
 
 def update_position(db: Session, experiment_id: str, sample_id: str,
                     position_label: str | None, user_id: str) -> dict:
-    experiment = require_entity(db, Experiment, experiment_id)
-    if experiment.status not in {"active", "completed"}:
-        raise ConflictError("当前实验状态不允许修改幼苗位置标签")
-    sample = require_entity(db, SeedlingSample, sample_id)
-    dish = require_entity(db, GerminationDish, sample.dish_id)
-    material = require_entity(db, ExperimentMaterial, dish.material_id)
-    if material.experiment_id != experiment_id:
-        raise NotFoundError("该实验没有所选幼苗")
-    before = {"position_label": sample.position_label}
-    sample.position_label = (position_label or "").strip() or None
-    after = {"position_label": sample.position_label}
-    if before != after:
-        record(db, user_id, "update", "SeedlingSample", sample.id, before, after)
-        commit_or_conflict(db)
-    return {"sample_id": sample.id, **after}
+    with fact_write(db):
+        experiment = require_entity(db, Experiment, experiment_id)
+        if experiment.status not in {"active", "completed"}:
+            raise ConflictError("当前实验状态不允许修改幼苗位置标签")
+        sample = require_entity(db, SeedlingSample, sample_id)
+        dish = require_entity(db, GerminationDish, sample.dish_id)
+        material = require_entity(db, ExperimentMaterial, dish.material_id)
+        if material.experiment_id != experiment_id:
+            raise NotFoundError("该实验没有所选幼苗")
+        before = {"position_label": sample.position_label}
+        sample.position_label = (position_label or "").strip() or None
+        after = {"position_label": sample.position_label}
+        if before != after:
+            record(db, user_id, "update", "SeedlingSample", sample.id, before, after)
+        return {"sample_id": sample.id, **after}

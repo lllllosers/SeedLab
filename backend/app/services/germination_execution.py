@@ -11,7 +11,7 @@ from app.contracts.germination import BatchObservationInput, ObservationPatch
 from app.core.experiment_types import EXPERIMENT_TYPES
 from app.models import (Experiment, ExperimentMaterial, GerminationDish, GerminationObservation,
                         SeedlingSample, SeedLot, Taxon)
-from app.services.application_support import commit_or_conflict, flush_or_conflict, record, require_entity
+from app.services.application_support import fact_write, flush_or_conflict, record, require_entity
 from app.services.germination_config import days_for, effective, materials_for, protocol_for
 from app.services.ordering import field_number, sample_display_number
 from app.services.local_time import iso_utc, local_date, today, utc_naive
@@ -100,7 +100,7 @@ def reconcile_samples(db: Session, material: ExperimentMaterial, user_id: str) -
 
 
 def batch_create_observations(db: Session, experiment_id: str, data: BatchObservationInput, user_id: str) -> dict:
-    try:
+    with fact_write(db):
         experiment = require_entity(db, Experiment, experiment_id)
         if experiment.status != "active":
             raise ConflictError("只有进行中的实验可以新增发芽巡检")
@@ -140,10 +140,6 @@ def batch_create_observations(db: Session, experiment_id: str, data: BatchObserv
         for observation in created:
             record(db, user_id, "create", "GerminationObservation", observation.id, None,
                    observation_snapshot(observation))
-        commit_or_conflict(db)
-    except Exception:
-        db.rollback()
-        raise
     return {"created": [observation_snapshot(item) for item in created],
             "execution": execution_summary(db, experiment_id)}
 
@@ -160,7 +156,7 @@ def require_observation(db: Session, experiment_id: str, observation_id: str) ->
 
 def correct_observation(db: Session, experiment_id: str, observation_id: str,
                         data: ObservationPatch, user_id: str) -> dict:
-    try:
+    with fact_write(db):
         experiment, dish, observation = require_observation(db, experiment_id, observation_id)
         if experiment.status not in {"active", "completed"}:
             raise ConflictError("当前实验状态不允许修正巡检记录")
@@ -182,15 +178,11 @@ def correct_observation(db: Session, experiment_id: str, observation_id: str,
         reconcile_samples(db, require_entity(db, ExperimentMaterial, dish.material_id), user_id)
         after = observation_snapshot(observation)
         record(db, user_id, "update", "GerminationObservation", observation.id, before, after)
-        commit_or_conflict(db)
-    except Exception:
-        db.rollback()
-        raise
     return after
 
 
 def delete_observation(db: Session, experiment_id: str, observation_id: str, user_id: str) -> None:
-    try:
+    with fact_write(db):
         experiment, dish, observation = require_observation(db, experiment_id, observation_id)
         if experiment.status not in {"active", "completed"}:
             raise ConflictError("当前实验状态不允许删除巡检记录")
@@ -201,10 +193,6 @@ def delete_observation(db: Session, experiment_id: str, observation_id: str, use
         flush_or_conflict(db)
         reconcile_samples(db, require_entity(db, ExperimentMaterial, dish.material_id), user_id)
         record(db, user_id, "delete", "GerminationObservation", observation_id, before, None)
-        commit_or_conflict(db)
-    except Exception:
-        db.rollback()
-        raise
 
 
 def execution_summary(db: Session, experiment_id: str) -> dict:
