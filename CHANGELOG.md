@@ -1,15 +1,19 @@
 # Changelog
 
-SeedLab 使用 [Semantic Versioning](https://semver.org/)；版本号唯一来源是 `backend/app/version.py`。0.x 为开发阶段，已发布 `v0.1.0`、`v0.2.0`、`v0.3.0`、`v0.3.1`、`v0.3.2`、`v0.4.0`、`v0.4.1`、`v0.5.0` 、`v0.5.1` 和 `v0.6.0`。
+SeedLab 使用 [Semantic Versioning](https://semver.org/)；版本号唯一来源是 `backend/app/version.py`。0.x 为开发阶段，已发布 `v0.1.0`、`v0.2.0`、`v0.3.0`、`v0.3.1`、`v0.3.2`、`v0.4.0`、`v0.4.1`、`v0.5.0`、`v0.5.1`、`v0.6.0` 和 `v0.6.1`。
 
-## 0.6.1 — Production Feedback Fix（candidate，未发布）
+## 未发布
+
+- M0-B1 修复 GER 并发巡检可使累计发芽数超额的问题，巡检、取样和审计按事务提交。已通过独立源码审查并获技术接受，源码状态和验证范围见[路线图](docs/03_开发路线图.md#m0)。
+
+## 0.6.1 — Production Feedback Fix（2026-10-14，已发布）
 
 - 材料审查分离物种/种子批次身份，科学名比较处理 Unicode 空白及下划线；同中文名不同学名需明确确认，不推断同义关系，不重写已有学名。
 - 物种及材料 GER 历史按数据库关联显示“做过、正在做、有历史记录、没做过”；新增材料不再被误读为新增物种。
 - 导入核对页优先展示独立物种与不同来源材料两种动态筛选结果，集中处理未决项，支持搜索和快速筛选。候选卡展示完整材料信息；中文名不同默认沿用，明确更新时保留稳定身份和历史并写审计。
 - 成功升级后受控刷新随包携带的根 Launcher/Updater：等待旧进程正常退出、原子替换、核验身份后清空 pending；失败明确提示并可重试，保持冻结 v0.6.0 协议兼容，不接触数据库。
 - 修复桌面快捷方式静默失效，升级后打开新页面，统一中文确认动作，长路径可核对和复制。复用同 schema 升级及回退，兼容 v0.5.1 / v0.6.0 来源。
-- 无 schema / migration / 依赖变更；v0.6.0 正式 tag、Release 和产物保持冻结。v061 候选等待单独 Production Mirror 人工验收。
+- 无 schema、迁移或依赖变更。发布源码为 `422d1c83e912773c970ecf0e9a57cc2febdd648a`，资产及校验清单见 [GitHub Release](https://github.com/lllllosers/SeedLab/releases/tag/v0.6.1)。
 
 ## 0.6.0 — Production Operations（已发布）
 

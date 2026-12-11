@@ -1,6 +1,6 @@
 # SeedLab 文档导航
 
-当前正式稳定版本为 **v0.6.0**，已完成 Mirror 人工验收并发布，冻结基线 `f5bdbf5`；**Architecture Foundation 1.0 已完成**。当前为独立分支 **v0.6.1 Production Feedback Fix**，源码 VERSION 0.6.1，未 tag、未发布。物种/材料审查规则见[实验配置](05_实验配置业务规则.md#材料清单身份审查)，升级体验与两条兼容路径见[生产运维](10_生产部署与控制中心设计.md#v061-反馈修复与兼容边界)，阶段范围见[路线图](03_开发路线图.md)。本轮不访问 Production Mirror 或正式生产环境；候选包的镜像人工验收须另行授权。科研语义、schema 和 10 个迁移保持。
+从[项目状态与路线图](03_开发路线图.md)恢复当前阶段、整改分支、待办和后续方向，从[项目协作指令](../AGENTS.md)获取规范来源和授权边界。
 
 本页是 docs 的唯一入口。每个主题以以下指定文档为权威来源，其他页面只做摘要或引用；业务与实现不一致时先核对代码、回归测试及已确认事实，不能通过重构改变事实。
 
@@ -8,7 +8,7 @@
 
 - [系统总体设计](01_系统总体设计.md)：当前调用关系、真实文件所有权、资产分类及后续风险。
 - [核心数据模型](02_核心数据模型.md)：当前实体、数据库约束与迁移链。
-- [开发路线图](03_开发路线图.md)：已验收 Foundation 与当前 Production Operations 的范围。
+- [项目状态与路线图](03_开发路线图.md)：当前 M0、后续里程碑和历史验收入口。
 
 ## 业务规则
 
@@ -34,8 +34,9 @@
 
 ## 发布历史
 
-- [v0.6.0 正式 Release](https://github.com/lllllosers/SeedLab/releases/tag/v0.6.0)：当前稳定回退点。
-- [v0.5.1 正式投产基线](releases/v0.5.1.md)：当前正式主程序、独立 importer 和历史验收追溯。
+- [v0.6.1 正式 Release](https://github.com/lllllosers/SeedLab/releases/tag/v0.6.1)：当前正式版本。[同目录下载校验](../packaging/README.md#正式发布校验)。
+- [v0.6.0 正式 Release](https://github.com/lllllosers/SeedLab/releases/tag/v0.6.0)：历史正式版本及 v0.6.1 已纳管升级来源。
+- [v0.5.1 正式投产基线](releases/v0.5.1.md)：历史主程序、独立导入器及验收追溯。
 - [v0.4.1 发布说明](releases/v0.4.1.md)：当时的生产试运行交付及环境边界。
 - 更早版本见[CHANGELOG](../CHANGELOG.md)、Git tag 和 GitHub Release。
 
